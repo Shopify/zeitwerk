@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "dir_scan"
+
 module Zeitwerk::Loader::Helpers
   # --- Logging -----------------------------------------------------------------------------------
 
@@ -13,38 +15,35 @@ module Zeitwerk::Loader::Helpers
 
   # @sig (String) { (String, String) -> void } -> void
   private def ls(dir)
-    children = Dir.children(dir)
+    entries = Dir.scan(dir)
 
     # The order in which a directory is listed depends on the file system.
     #
     # Since client code may run in different platforms, it seems convenient to
     # order directory entries. This provides consistent eager loading across
     # platforms, for example.
-    children.sort!
+    entries.sort!
 
-    children.each do |basename|
-      next if hidden?(basename)
+    entries.each do |entry|
+      next if hidden?(entry.name)
 
-      abspath = File.join(dir, basename)
+      abspath = File.join(dir, entry.name)
       next if ignored_path?(abspath)
 
-      if dir?(abspath)
+      if entry.type == :directory
         next if roots.key?(abspath)
 
         if !has_at_least_one_ruby_file?(abspath)
           log("directory #{abspath} is ignored because it has no Ruby files") if logger
           next
         end
-
-        ftype = :directory
       else
         next unless ruby?(abspath)
-        ftype = :file
       end
 
       # We freeze abspath because that saves allocations when passed later to
       # File methods. See #125.
-      yield basename, abspath.freeze, ftype
+      yield entry.name, abspath.freeze, entry.type
     end
   end
 
@@ -57,15 +56,14 @@ module Zeitwerk::Loader::Helpers
     to_visit = [dir]
 
     while (dir = to_visit.shift)
-      children = Dir.children(dir)
+      Dir.scan(dir).each do |entry|
+        next if hidden?(entry.name)
 
-      children.each do |basename|
-        next if hidden?(basename)
+        abspath = File.join(dir, entry.name)
 
-        abspath = File.join(dir, basename)
         next if ignored_path?(abspath)
 
-        if dir?(abspath)
+        if entry.type == :directory
           to_visit << abspath unless roots.key?(abspath)
         else
           return true if ruby?(abspath)
